@@ -105,9 +105,11 @@ A client does not pay "the invoice amount" in crypto: they pay a **quote**.
 The **I have paid** box lets a client report a payment (network, transaction hash and a note, all optional). The invoice
 becomes `declared` and appears in Needs a person; a hash that is given is looked up on the chain. A declaration is a
 claim, never money: it settles nothing by itself. Staff are e-mailed only when they have to act: at once when nothing
-but a person can check the claim (no hash, or a network the system does not read) or when the named transaction's money
-went to another invoice, and after half an hour when the hash was not found. A hash whose money is this invoice's sends
-no e-mail: the payment settles, or goes to review, which has a letter of its own.
+but a person can check the claim (no network, "Other", or a network the system does not read) or when the named
+transaction's money went to another invoice, and after half an hour when nothing was found. A claim naming a network the
+invoice offers but no hash waits that half hour too, since the system watches that network itself; money that reached
+the invoice around the claim (seen and still waiting for finality, or seen in the half hour before it) sends no e-mail.
+Neither does a hash whose money is this invoice's: the payment settles, or goes to review, which has a letter of its own.
 
 ![An invoice with a client's declaration](../img/invoice-declared.png)
 

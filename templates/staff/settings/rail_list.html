@@ -13,7 +13,7 @@
 {% for r in rows %}<tr><td data-label="Organization">{{ r.a.org.slug }}</td><td data-label="Kind">{{ r.a.kind }}</td>
 <td><a class="strong-link" href="{% url 'staff:rail_edit' pk=r.a.pk %}">{{ r.a.label|default:"(no label)" }}</a></td>
 <td class="muted" data-label="Address">{{ r.a.address|default:"-" }}</td>
-<td data-label="Status">{% if r.a.active %}Active{% else %}<span class="muted">Inactive</span>{% endif %}</td>
+<td data-label="Status">{% if r.a.active %}Active{% else %}<span class="muted">Inactive</span>{% endif %}{% if not r.a.offered_by_default %}<br><span class="muted">Offered only when asked for</span>{% endif %}</td>
 <td data-label="Watcher">{{ r.health }}</td><td data-label="Credentials">{% if not r.takes_credentials %}<span class="muted">&mdash;</span>{% else %}credentials set: {% if r.has_credentials %}yes{% else %}no{% endif %}{% endif %}</td>
 <td class="actions-cell"><form method="post" action="{% url 'staff:rail_toggle' pk=r.a.pk %}" class="row-form">{% csrf_token %}<button type="submit" class="btn btn--sm">{% if r.a.active %}Deactivate{% else %}Activate{% endif %}</button></form></td></tr>{% endfor %}
 </tbody></table></div></div>

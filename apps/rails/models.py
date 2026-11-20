@@ -64,6 +64,10 @@ class RailAccount(models.Model):
     kind = models.CharField(max_length=16, choices=Kind.choices)
     label = models.CharField(max_length=100)
     active = models.BooleanField(default=True)
+    offered_by_default = models.BooleanField(
+        default=True,
+        help_text="Offered on invoices that name no methods. Off for a rail only some callers ask for, "
+                  "by `rail_assets`.")
     address = models.CharField(max_length=128, blank=True)  # normalized; "" for btcpay/lightning
     networks = models.JSONField(default=list, blank=True)
     assets = models.JSONField(default=list, blank=True)

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -44,7 +45,7 @@ def declare_payment(invoice: Invoice, *, network: str = "", tx_hash: str = "", n
     recorded. A fourth open claim is refused with TooManyDeclarations. `invoice.declared` is emitted
     when the claim is the invoice's only open one (a repeat while another is open must not reach the
     webhooks again). Staff are e-mailed only when they have to act (`tell_staff_if_needed`): at once
-    for a claim nobody else can check, later or never for one naming a transaction.
+    for a claim nobody else can check, later or never for one naming a network the system watches.
     Re-reads the row under a lock so a void racing with this loses cleanly.
     """
     from apps.payments.matching import _tx_key  # matching imports this module
@@ -82,12 +83,34 @@ def declare_payment(invoice: Invoice, *, network: str = "", tx_hash: str = "", n
 DECLARATION_GRACE_S = 30 * 60
 
 
-def _checkable(d: Declaration) -> bool:
-    """The system can look the claim up itself: it names a transaction on a network it reads."""
+def _watched(network: str) -> bool:
+    """The system sees money on `network` arrive by itself: a chain it reads, or a gateway (BTCPay,
+    Lightning) that settles its own invoices. Not "" or "other" (a bank, a chain the invoice does not
+    offer), nor TON while it is off."""
+    from apps.quotes.services import GATEWAY_NETWORKS
     from apps.rails.models import ton_blocked
 
-    net = NETWORKS.get(d.network)
-    return bool((d.tx_hash or "").strip()) and net is not None and not ton_blocked(net.family)
+    net = NETWORKS.get(network)
+    if net is not None:
+        return not ton_blocked(net.family)
+    return any(network in nets.values() for nets in GATEWAY_NETWORKS.values())
+
+
+def _checkable(d: Declaration) -> bool:
+    """The system can look the claim up itself: it names a transaction on a network it reads."""
+    return bool((d.tx_hash or "").strip()) and d.network in NETWORKS and _watched(d.network)
+
+
+def _money_arrived_around(d: Declaration) -> bool:
+    """A claim naming no transaction is borne out by money this invoice received around it: a payment
+    not yet applied (seen and waiting for finality, or in review, which has a letter of its own), or
+    one seen within `DECLARATION_GRACE_S` before the claim. Money applied long before (an earlier part
+    payment) is not this claim's."""
+    from django.db.models import Q
+
+    since = d.created_at - timedelta(seconds=DECLARATION_GRACE_S)
+    return (Payment.objects.filter(invoice_id=d.invoice_id).exclude(state__in=("rejected", "reversed"))
+            .filter(Q(applied=False) | Q(detected_at__gte=since)).exists())
 
 
 def _found_for_this_invoice(d: Declaration) -> bool:
@@ -101,17 +124,23 @@ def _found_for_this_invoice(d: Declaration) -> bool:
 
 
 def needs_a_person(d: Declaration, now=None) -> bool:
-    """Whether an open claim needs staff now: nobody but a person can check it; or the named
-    transaction was found and none of its money is this invoice's; or nothing was found within
-    `DECLARATION_GRACE_S`. A matched or dismissed claim never does."""
+    """Whether an open claim needs staff now: nobody but a person can check it (no network the system
+    watches); or the named transaction was found and none of its money is this invoice's; or nothing
+    was found within `DECLARATION_GRACE_S`. A claim naming a watched network but no transaction waits
+    the same half hour, unless money already reached the invoice around it (invoice 2026-0027,
+    2026-11-20: the transfer was seen five minutes before the claim and settled itself). A matched or
+    dismissed claim never does."""
     if d.state != "open":
         return False
-    if not _checkable(d):
+    if not _watched(d.network):
         return True
-    if _found_for_this_invoice(d):
+    if _checkable(d):
+        if _found_for_this_invoice(d):
+            return False
+        if d.verified_at is not None:
+            return True  # found, but the money is another invoice's (or none of it reached us)
+    elif _money_arrived_around(d):
         return False
-    if d.verified_at is not None:
-        return True  # found, but the money is another invoice's (or none of it reached us)
     now = now or timezone.now()
     return (now - d.created_at).total_seconds() >= DECLARATION_GRACE_S
 

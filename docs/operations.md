@@ -122,6 +122,10 @@ The full reference is `/llms.txt`; the points a caller most often needs:
   setting `return_url_hosts`. The page never redirects there by itself.
 - `method_kinds` (`bank`, `fiat_link`, `rail`) is resolved against the issuing organization instead of
   listing `offered_methods`; errors `methods_conflict` and `no_methods`.
+- `rail_assets` (`BTC`, `XMR`, `ZEC`) offers the issuing organization's active BTCPay rails whose coins are
+  all among those, including rails not offered by default. A rail is left out of the defaults (and of
+  `method_kinds`) with `offered_by_default = False`, set when it is created; shop.example.org uses this
+  for a partner's XMR/ZEC-only orders. Same errors.
 - `GET /contacts?name=` finds contacts by whole words (2-100 characters, accents folded, at most 20,
   30 per minute per token, own organization only).
 

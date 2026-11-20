@@ -99,6 +99,8 @@ def request_fingerprint(d) -> str:
     }
     if d.get("method_kinds"):  # likewise
         canonical["method_kinds"] = sorted(set(d["method_kinds"]))
+    if d.get("rail_assets"):  # likewise
+        canonical["rail_assets"] = sorted(set(d["rail_assets"]))
     if d.get("return_url"):  # only when given, so a fingerprint stored before the field still matches
         canonical["return_url"] = d["return_url"]
     key = vault.derive(b"request-fingerprint")
@@ -411,6 +413,9 @@ class InvoiceList(ApiView):
         if d.get("method_kinds") and d.get("offered_methods") is not None:
             raise BusinessError("give `method_kinds` or `offered_methods`, not both",
                                 status.HTTP_400_BAD_REQUEST, "methods_conflict")
+        if d.get("rail_assets") and (d.get("method_kinds") or d.get("offered_methods") is not None):
+            raise BusinessError("give `rail_assets` alone, without `method_kinds` or `offered_methods`",
+                                status.HTTP_400_BAD_REQUEST, "methods_conflict")
         key = idempotency_key(request)
         reference = d.get("external_reference") or None
         fingerprint = request_fingerprint(d)
@@ -465,6 +470,15 @@ class InvoiceList(ApiView):
     def checked_methods(org, contact, d):
         """None when omitted (the service then offers the issuer's defaults); else the checked list."""
         methods = d.get("offered_methods")
+        if d.get("rail_assets"):
+            issuer, _ = invoices.resolve_issuer(org, contact)
+            wanted = set(d["rail_assets"])
+            rails = RailAccount.objects.filter(org=issuer, active=True, kind=RailAccount.Kind.BTCPAY).order_by("pk")
+            resolved = [r.method_key for r in rails if r.assets and set(r.assets) <= wanted]
+            if not resolved:
+                raise BusinessError("the issuing organization has no active rail for exactly these coins",
+                                    status.HTTP_409_CONFLICT, "no_methods")
+            return resolved
         if d.get("method_kinds"):
             issuer, _ = invoices.resolve_issuer(org, contact)
             prefixes = {"bank": "bank:", "fiat_link": "fiat:", "rail": "rail:"}

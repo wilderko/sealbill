@@ -167,6 +167,19 @@ class RailAccountsTest(RailBase):
         self.assertEqual(r.status_code, 302)
         self.assertFalse(AuditEntry.objects.exists())
 
+    def test_an_edit_keeps_a_rail_out_of_the_defaults(self):
+        # Set when the rail is created, never by this form: a checkbox it does not render would post
+        # as unchecked, so it is not a field here at all.
+        a = self.make_evm(offered_by_default=False)
+        self.c.post(reverse("staff:rail_edit", args=[a.pk]), self.evm(label="Renamed", address=a.address,
+                                                                      networks=["arbitrum"]))
+        a.refresh_from_db()
+        self.assertEqual((a.label, a.offered_by_default), ("Renamed", False))
+
+    def test_the_list_says_which_rails_are_not_offered_by_default(self):
+        self.make_evm(offered_by_default=False)
+        self.assertContains(self.c.get(reverse("staff:rail_list")), "Offered only when asked for")
+
     def test_kind_and_org_read_only_on_edit(self):
         a = self.make_evm()
         other = Organization.objects.create(slug="us", legal_name="LLC")

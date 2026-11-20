@@ -6,7 +6,7 @@ from rest_framework import serializers
 
 from apps.invoices import limits, money
 from apps.payments.models import Declaration, Payment
-from apps.rails.models import CHAIN_KINDS
+from apps.rails.models import BTCPAY_ASSETS, CHAIN_KINDS
 from apps.webhooks.events import EVENT_TYPES
 
 BIG = 10**12
@@ -135,6 +135,13 @@ class InvoiceCreateSerializer(serializers.Serializer):
         help_text="Instead of `offered_methods`: offer every active method of these kinds that the issuing "
                   "organization has (a US tax resident's issuer is the US-resident one). Resolved at creation; "
                   "409 `no_methods` when none exists. Giving both is 400 `methods_conflict`.")
+    rail_assets = serializers.ListField(
+        child=serializers.ChoiceField(choices=BTCPAY_ASSETS), required=False, allow_empty=False,
+        max_length=len(BTCPAY_ASSETS),
+        help_text="Instead of `offered_methods` or `method_kinds`: offer the issuing organization's active BTCPay "
+                  "rails whose coins are all among these, including rails not offered by default (a partner's "
+                  "XMR/ZEC-only order). Resolved at creation; 409 `no_methods` when none exists. Giving it with "
+                  "either of the others is 400 `methods_conflict`.")
     return_url = serializers.CharField(
         required=False, allow_blank=True, default="", trim_whitespace=False,
         help_text="https only, at most 500 characters. Its host must be listed in the requesting "

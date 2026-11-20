@@ -69,11 +69,11 @@ def resolve_issuer(org: Organization, contact: Contact, *, typed_answer: str | N
 def default_methods(org: Organization, currency: str) -> list[str]:
     """What an invoice in `currency` offers when the caller names nothing: the issuer's active
     bank accounts in that currency, then its active fiat links that accept it, then its active
-    crypto rails (any currency: a quote converts)."""
+    crypto rails (any currency: a quote converts) that are offered by default."""
     currency = currency.upper()
     banks = BankAccount.objects.filter(org=org, active=True, currency__iexact=currency).order_by("pk")
     links = FiatLink.objects.filter(org=org, active=True).order_by("pk").only("pk", "currencies")
-    rails = RailAccount.objects.filter(org=org, active=True).order_by("pk")
+    rails = RailAccount.objects.filter(org=org, active=True, offered_by_default=True).order_by("pk")
     return [f"bank:{pk}" for pk in banks.values_list("pk", flat=True)] + [
         f"fiat:{link.pk}" for link in links if currency in {str(c).upper() for c in link.currencies or []}
     ] + [f"rail:{pk}" for pk in rails.values_list("pk", flat=True)]

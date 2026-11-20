@@ -5,13 +5,18 @@ system does not read) and when the named transaction's money reached another inv
 transaction the system can read is given `DECLARATION_GRACE_S` to be found; staff are told only if
 it is not. A claim whose money is this invoice's is never mailed: it settles, or its payment goes
 to review, which has a letter of its own."""
+import datetime
 import secrets
+from decimal import Decimal
 
 from apps.notify.models import OutboxMessage
 from apps.payments.models import Declaration, Payment
 from apps.payments.e2e_helpers import Clock
-from apps.payments.services import DECLARATION_GRACE_S
+from apps.payments.services import DECLARATION_GRACE_S, needs_a_person
 from apps.payments.tests_e2e_evm import K0, MINE, PAYER, USDC_ARB, EvmBase
+from apps.rails.networks import NETWORKS
+
+USDC_ETH = NETWORKS["ethereum"].assets["USDC"].contract
 
 
 class DeclarationLetterTests(EvmBase):
@@ -69,6 +74,81 @@ class DeclarationLetterTests(EvmBase):
         self.declare(pay, "", "", note="and again")  # another while the first is open: no second letter
         self.work("declarations_verify")
         self.assertEqual(self.letters(pk), 1)
+
+    def test_a_network_the_invoice_does_not_offer_is_mailed_at_once(self):
+        pk, pay = self.sent_invoice()
+        self.declare(pay, "other", "", note="sent from an exchange")
+        self.assertEqual(self.letters(pk), 1)
+
+    def test_no_hash_after_the_transfer_was_seen_mails_nobody(self):
+        # Invoice 2026-0027, 2026-11-20: USDC on Ethereum seen at 08:23, "I have paid" naming the
+        # network and no hash at 08:28, final and paid at 08:43. Staff were mailed at 08:28 for nothing.
+        pk, pay = self.sent_invoice()
+        quote = self.quote(pay, self.method, "ethereum", "USDC")
+        node = self.nodes["ethereum"]
+        node.send_token(USDC_ETH, MINE, int(quote.amount_base_units), sender=PAYER)  # not final yet
+        self.scan()
+        self.assertEqual(Payment.objects.get(invoice_id=pk).state, "detected")
+        self.clock.advance(300)
+        self.declare(pay, "ethereum", "")
+        self.assertEqual(self.letters(), 0)
+        self.clock.advance(DECLARATION_GRACE_S + 60)  # still not final when the half hour is over
+        self.work("declarations_verify")
+        self.assertEqual(self.letters(), 0)
+        node.finalize()
+        self.scan()
+        self.assertEqual(self.inv(pk).status, "paid")
+        self.assertEqual(Declaration.objects.get(invoice_id=pk).state, "matched")
+        self.work("declarations_verify")
+        self.assertEqual(self.letters(), 0)
+
+    def test_no_hash_and_the_transfer_arrives_within_the_grace_mails_nobody(self):
+        pk, pay = self.sent_invoice()
+        quote = self.quote(pay, self.method, "arbitrum", "USDC")
+        self.declare(pay, "arbitrum", "")  # pressed before the transfer reached the chain
+        self.assertEqual(self.letters(), 0)
+        self.clock.advance(600)
+        self.nodes["arbitrum"].send_token(USDC_ARB, MINE, int(quote.amount_base_units), sender=PAYER)
+        self.nodes["arbitrum"].finalize()
+        self.scan()
+        self.assertEqual(self.inv(pk).status, "paid")
+        self.clock.advance(DECLARATION_GRACE_S)
+        self.work("declarations_verify")
+        self.assertEqual(self.letters(), 0)
+
+    def test_no_hash_and_nothing_arrives_is_mailed_once_the_grace_runs_out(self):
+        pk, pay = self.sent_invoice()
+        self.quote(pay, self.method, "arbitrum", "USDC")
+        self.declare(pay, "arbitrum", "")
+        self.assertEqual(self.letters(), 0)
+        self.clock.advance(DECLARATION_GRACE_S - 60)
+        self.work("declarations_verify")
+        self.assertEqual(self.letters(), 0)
+        self.clock.advance(120)
+        self.work("declarations_verify")
+        self.assertEqual(self.letters(pk), 1)
+
+    def test_money_applied_long_before_the_claim_does_not_silence_it(self):
+        pk, pay = self.sent_invoice()
+        Payment.objects.create(invoice_id=pk, rail="manual", asset="EUR", amount_minor=100,
+                               received_amount=Decimal("1.00"), state="confirmed", applied=True,
+                               confirmed_at=self.clock.at)  # an earlier part payment
+        self.clock.advance(2 * 86400)
+        self.declare(pay, "arbitrum", "")
+        self.assertEqual(self.letters(), 0)
+        self.clock.advance(DECLARATION_GRACE_S + 60)
+        self.work("declarations_verify")
+        self.assertEqual(self.letters(pk), 1)
+
+    def test_a_gateway_network_is_watched_too(self):
+        # BTCPay and Lightning settle their own invoices; a claim naming one waits like a chain's.
+        pk, _pay = self.sent_invoice()
+        for network in ("monero", "zcash", "bitcoin", "lightning"):
+            d = Declaration.objects.create(invoice_id=pk, network=network, tx_hash="")
+            self.assertFalse(needs_a_person(d), network)
+            later = self.clock.at + datetime.timedelta(seconds=DECLARATION_GRACE_S + 1)
+            self.assertTrue(needs_a_person(d, now=later), network)
+            d.delete()
 
     def test_money_that_settled_another_invoice_is_mailed_at_once(self):
         mine, my_pay = self.sent_invoice()

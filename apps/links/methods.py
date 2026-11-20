@@ -83,7 +83,8 @@ def types_of(org) -> list[str]:
         found.append(f"bank:{currency.upper()}")
     for kind in FiatLink.objects.filter(org=org, active=True).values_list("kind", flat=True):
         found.append(f"fiat:{kind}")
-    for account in RailAccount.objects.filter(org=org, active=True).order_by("pk"):
+    # A rail kept out of the defaults (a partner's, asked for by `rail_assets`) is not a link's either.
+    for account in RailAccount.objects.filter(org=org, active=True, offered_by_default=True).order_by("pk"):
         found += [_pair_type(account, net, asset) for net, asset in _rail_pairs(account)]
     return sorted(set(t for t in found if valid(t)), key=_order)
 
@@ -105,7 +106,7 @@ def resolve(issuer, types, currency: str) -> tuple[list[str], list[tuple[str, st
     for link in FiatLink.objects.filter(org=issuer, active=True).order_by("pk").only("pk", "kind", "currencies"):
         if f"fiat:{link.kind}" in wanted and currency in {str(c).upper() for c in link.currencies or []}:
             methods.append(f"fiat:{link.pk}")
-    for account in RailAccount.objects.filter(org=issuer, active=True).order_by("pk"):
+    for account in RailAccount.objects.filter(org=issuer, active=True, offered_by_default=True).order_by("pk"):
         chosen = [(net, asset) for net, asset in _rail_pairs(account) if _pair_type(account, net, asset) in wanted]
         if chosen:
             methods.append(account.method_key)

@@ -38,6 +38,19 @@ class MethodKindsTests(ApiBase):
         self.assertEqual(r.json()["offered_methods"],
                          [f"bank:{b.pk}" for b in banks] + [f"rail:{self.rail.pk}"])
 
+    def test_a_rail_not_offered_by_default_is_not_resolved_by_kind(self):
+        RailAccount.objects.create(org=self.org, offered_by_default=False, **EVM)
+        r = self.post(method_kinds=["rail"])
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["offered_methods"], [f"rail:{self.rail.pk}"])
+
+    def test_a_rail_not_offered_by_default_is_not_in_the_defaults(self):
+        hidden = RailAccount.objects.create(org=self.org, offered_by_default=False, **EVM)
+        r = self.post()
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertIn(f"rail:{self.rail.pk}", r.json()["offered_methods"])
+        self.assertNotIn(f"rail:{hidden.pk}", r.json()["offered_methods"])
+
     def test_both_is_400(self):
         r = self.post(method_kinds=["rail"], offered_methods=[f"rail:{self.rail.pk}"])
         self.assertEqual(r.status_code, 400, r.content)
